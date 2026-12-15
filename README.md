@@ -9,6 +9,27 @@
 
 # Omoda 9 / Jaecoo → Home Assistant
 
+> [!NOTE]
+> **About this fork.** This is a fork of
+> [chery-connect-ha/omoda9-ha](https://github.com/chery-connect-ha/omoda9-ha). It adds two
+> things on top of the original:
+>
+> - **Several cars on one app account.** Each car is added as its own entry from the same
+>   login. The cars share the account's session, PIN lockout and live connection, so they no
+>   longer knock each other off. Pushes from the car are routed to the right vehicle by VIN.
+>   The second car's entities get a short tag in their ids (for example
+>   `sensor.chery_connect_tadcu_battery`), and the first car keeps its ids unchanged.
+> - **English status text.** For an English setup, the status and diagnostic messages
+>   (command results, probe results, warnings) are shown in English instead of Italian.
+>
+> **Installing:** in HACS, add this repository as a custom repository (type *Integration*)
+> and install the latest `v1.14.0-multicar.x` pre-release. Builds come from the
+> [`test/multicar-english`](https://github.com/Boffy35/omoda9-ha/tree/test/multicar-english)
+> branch. Both changes are intended to be offered upstream as separate pull requests; once
+> they are merged there, use the original repository instead.
+>
+> Everything below is the original project's README.
+
 🌐 **English** · [Italiano](README.it.md)
 
 Bring your **Omoda 9 / Jaecoo** car into **Home Assistant**: vehicle status,
