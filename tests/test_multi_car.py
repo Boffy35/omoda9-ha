@@ -100,6 +100,76 @@ def test_two_vehicles_open_one_client_and_the_last_one_closes_it():
     assert registry == {}
 
 
+def test_two_vehicles_starting_together_still_open_one_client():
+    """Seen in the field on 2026-12-15: both cars are set up at the same moment when Home
+    Assistant starts, each saw "no client yet" while the other was still connecting, and
+    each opened one. Same client id twice → the broker knocked them off each other about
+    once a second, and every drop rewrote every entity of both cars."""
+    import threading
+    import time
+
+    built: list[object] = []
+    entered = threading.Event()
+
+    def slow_factory(on_connect, on_disconnect, on_message):
+        entered.set()
+        time.sleep(0.2)          # connecting to the broker takes a while
+        client = object()
+        built.append(client)
+        return client
+
+    session = ACC.mqtt_session({}, "broker", 8883, "1", FX.TUSERID)
+    first, second = _Vehicle(FX.VIN), _Vehicle(VIN_2)
+    t1 = threading.Thread(target=session.attach, args=(first, slow_factory))
+    t1.start()
+    assert entered.wait(2), "the first vehicle never started connecting"
+    t2 = threading.Thread(target=session.attach, args=(second, slow_factory))
+    t2.start()
+    t1.join(5)
+    t2.join(5)
+
+    assert len(built) == 1, "two clients with the account's client id knock each other off"
+    assert {s.vin for s in session.subscribers()} == {FX.VIN, VIN_2}
+
+
+def test_a_vehicle_waiting_on_a_failed_connect_opens_the_session_itself():
+    import threading
+
+    calls: list[str] = []
+    entered = threading.Event()
+    release = threading.Event()
+
+    def factory(on_connect, on_disconnect, on_message):
+        calls.append("try")
+        if len(calls) == 1:
+            entered.set()
+            release.wait(2)
+            raise RuntimeError("broker unreachable")
+        return object()
+
+    session = ACC.mqtt_session({}, "broker", 8883, "1", FX.TUSERID)
+    first, second = _Vehicle(FX.VIN), _Vehicle(VIN_2)
+    errors: list[Exception] = []
+
+    def attach_first():
+        try:
+            session.attach(first, factory)
+        except RuntimeError as err:
+            errors.append(err)
+
+    t1 = threading.Thread(target=attach_first)
+    t1.start()
+    assert entered.wait(2)
+    t2 = threading.Thread(target=session.attach, args=(second, factory))
+    t2.start()
+    release.set()
+    t1.join(5)
+    t2.join(5)
+
+    assert len(errors) == 1 and calls == ["try", "try"]
+    assert [s.vin for s in session.subscribers()] == [VIN_2]
+
+
 def test_a_failed_first_connect_leaves_nobody_attached():
     def factory(*_):
         raise RuntimeError("broker unreachable")

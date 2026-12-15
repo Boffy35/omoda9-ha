@@ -210,6 +210,11 @@ class AccountMqtt:
         self._client: Any = None
         self._subs: dict[str, PushSubscriber] = {}
         self._lock = threading.Lock()
+        # Held while the client is being opened. Both vehicles of an account are set up at
+        # the same time when Home Assistant starts: without it, each saw "no client yet",
+        # each opened one, and the broker (one connection per client id) knocked them off
+        # each other about once a second, forever (seen in the field on 2026-12-15).
+        self._opening = threading.Lock()
         self._warned_unattributed = False
 
     def subscribers(self) -> list[PushSubscriber]:
@@ -218,20 +223,21 @@ class AccountMqtt:
 
     def attach(self, sub: PushSubscriber, factory: Callable[..., Any]) -> None:
         """Executor. Join the session, opening it if this is the first vehicle."""
-        with self._lock:
-            self._subs[sub.vin] = sub
-            need_client = self._client is None
-        if not need_client:
-            sub.on_mqtt_connection(self.connected, "shared")
-            return
-        try:
-            client = factory(self._on_connect, self._on_disconnect, self._on_message)
-        except Exception:
+        with self._opening:
             with self._lock:
-                self._subs.pop(sub.vin, None)
-            raise
-        with self._lock:
-            self._client = client
+                self._subs[sub.vin] = sub
+                need_client = self._client is None
+            if not need_client:
+                sub.on_mqtt_connection(self.connected, "shared")
+                return
+            try:
+                client = factory(self._on_connect, self._on_disconnect, self._on_message)
+            except Exception:
+                with self._lock:
+                    self._subs.pop(sub.vin, None)
+                raise
+            with self._lock:
+                self._client = client
 
     def detach(self, sub: PushSubscriber) -> Any:
         """Executor. Leave the session. Returns the client to stop if this was the last
