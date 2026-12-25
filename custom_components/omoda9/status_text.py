@@ -103,6 +103,29 @@ PATTERNS: list[tuple[re.Pattern, str]] = [(re.compile(rx, re.S), en) for rx, en 
     (r"^Eseguito solo in parte ⚠️ — l'auto segnala un problema su: (.*)$",
      r"Only partly carried out ⚠️ — the car reports a problem with: \1"),
     # errors raised to the user by entity.py / switch.py / climate.py
+    # core/commands.py: why a command could not be signed or sent (CommandError)
+    (r"^PIN comandi bloccato temporaneamente \((\d+) tentativi errati\) — riconfigura il PIN "
+     r"nelle impostazioni dell'integrazione, poi riprova$",
+     r"Command PIN temporarily locked (\1 wrong attempts) — re-enter the PIN in the "
+     r"integration's settings, then try again"),
+    (r"^PIN comandi rifiutato dal backend \[checkPassword (.*?)\] — riconfiguralo nelle "
+     r"impostazioni dell'integrazione$",
+     r"Command PIN refused by the backend [checkPassword \1] — re-enter it in the "
+     r"integration's settings"),
+    (r"^PIN comandi non verificabile — riconfiguralo nelle impostazioni dell'integrazione "
+     r"\((.*)\)$",
+     r"Command PIN could not be checked — re-enter it in the integration's settings (\1)"),
+    (r"^Sessione scaduta \[checkPassword (.*?)\] — riautentica dall'avviso di Home Assistant "
+     r"\(nuovo codice OTP\)$",
+     r"Session expired [checkPassword \1] — sign in again from the Home Assistant "
+     r"notification (new OTP code)"),
+    # already bilingual: keep the English half, with the backend's code
+    (r"^Comando rifiutato dal backend \[checkPassword (.*?)\] — non è il PIN: .*? · "
+     r"Rejected by the backend — (.*)$",
+     r"Rejected by the backend [checkPassword \1] — \2"),
+    (r"^Comando sconosciuto: (.*)$", r"Unknown command: \1"),
+    (r"^Errore di rete durante l'invio del comando: (.*)$",
+     r"Network error while sending the command: \1"),
     (r"^Comando «(.+?)» non riuscito: (.*)$", r"Command «\1» failed: \2"),
     (r"^Comando clima non riuscito: (.*)$", r"Climate command failed: \1"),
     (r"^Non riesco ad accendere il clima: (.*)$", r"Failed to turn on climate: \1"),
@@ -277,6 +300,14 @@ _SEP = " · "
 
 # The pre-send warnings of core/permessi.py and core/commands.py (exact sentences).
 NOTES: dict[str, str] = {
+    "PIN comandi non configurato — impostalo nelle impostazioni dell'integrazione":
+        "Command PIN not set — enter it in the integration's settings",
+    "Sessione scaduta — riautentica dall'avviso di Home Assistant (nuovo codice OTP)":
+        "Session expired — sign in again from the Home Assistant notification (new OTP code)",
+    "Conio del taskId disattivato (OMODA_MINT_TASKID=0) e nessun taskId disponibile: i "
+    "comandi non possono partire. Riattiva il conio automatico per usare i pulsanti.":
+        "Signing commands is switched off (OMODA_MINT_TASKID=0) and no task id is available: "
+        "commands cannot be sent. Switch automatic signing back on to use the buttons.",
     "questa auto non autorizza il comando unico: ricomposto in un'unica richiesta al clima":
         "this car does not allow the combined command: sent as one climate request instead",
     "il costruttore non autorizza affatto questa funzione su questa auto: "
@@ -312,6 +343,9 @@ FIELD_NAMES: dict[str, str] = {
     "aria sedile post. SX": "rear left seat ventilation",
     "aria sedile post. DX": "rear right seat ventilation",
 }
+# The wrapper entity.py / switch.py put round a command error: the error is a sentence of its
+# own (a PIN lock-out, a refusal…), so it is looked up as one, not only through the fragments.
+_FAILED = re.compile(r"^Comando «(.+?)» non riuscito: (.*)$", re.S)
 _SKIPPED = re.compile(r"^non autorizzate su questa auto, salto (.+)$", re.S)
 _IN_LOG = re.compile(r"^\(\+(\d+) nel registro\)$")
 # Bilingual already (switch.py): keep only the English half.
@@ -321,6 +355,9 @@ _BILINGUAL = re.compile(r"^Sveglio l'auto: il comando parte fra ~\d+ s · (Wakin
 
 def _sentence(text: str):
     """English for one whole sentence, or None if it is not listed."""
+    m = _FAILED.match(text)
+    if m:
+        return f"Command «{m.group(1)}» failed: {to_english(m.group(2))}"
     exact = EXACT.get(text)
     if exact is None:
         exact = NOTES.get(text)

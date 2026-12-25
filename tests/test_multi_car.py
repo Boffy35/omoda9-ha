@@ -272,6 +272,38 @@ def test_the_account_state_goes_with_its_last_vehicle(hass):
     assert again.ctx.lockout is not shared, "a reload starts from a clean lockout, as before"
 
 
+async def test_a_pin_entered_for_one_car_reaches_the_other_cars_of_the_account(hass):
+    """Seen on 2026-12-25: the PIN is the account's and so is its lock-out, but each entry
+    kept its own copy, so a car still holding an old PIN burnt the shared lock-out for both.
+    Entering the PIN for one car now gives it to every car of the same account."""
+    from unittest.mock import patch
+
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.omoda9.config_flow import share_pin_with_account
+
+    def entry(vin, tuserid, pin):
+        e = MockConfigEntry(domain=DOMAIN, unique_id=vin, data={
+            CONF_VIN: vin, CONF_TUSERID: tuserid, CONF_EMAIL: FX.EMAIL, CONF_PIN: pin})
+        e.add_to_hass(hass)
+        return e
+
+    first = entry(FX.VIN, FX.TUSERID, "1111")
+    second = entry(VIN_2, FX.TUSERID, "0000")
+    stranger = entry("LZZCCCCCC9Z8Y7X6W", OTHER_TUSERID, "0000")   # synthetic VIN
+
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        share_pin_with_account(hass, first, "2222")
+
+    assert second.data[CONF_PIN] == "2222"
+    assert stranger.data[CONF_PIN] == "0000", "another account's PIN is none of our business"
+    assert [c.args[0] for c in reload.call_args_list] == [second.entry_id]
+
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        share_pin_with_account(hass, first, "2222")
+    assert reload.call_count == 0, "a car that already has the PIN is not reloaded"
+
+
 # ───────────────────────── entity ids of a second vehicle ─────────────────────────
 def test_the_tag_goes_after_the_prefix_and_an_empty_tag_changes_nothing():
     assert tag_object_id("chery_connect_battery", "") == "chery_connect_battery"

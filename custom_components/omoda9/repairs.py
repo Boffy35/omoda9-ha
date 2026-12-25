@@ -76,6 +76,9 @@ class Omoda9PinRepairFlow(RepairsFlow):
             else:
                 # scrivi il nuovo PIN e ricarica: _bind_core rileva il cambio e azzera
                 # l'anti-lockout; il completamento del fix flow rimuove l'avviso.
+                from .config_flow import share_pin_with_account
+
+                share_pin_with_account(self.hass, entry, new_pin)
                 self.hass.config_entries.async_update_entry(
                     entry, data={**entry.data, CONF_PIN: new_pin}
                 )
