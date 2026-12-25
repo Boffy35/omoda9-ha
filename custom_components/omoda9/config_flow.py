@@ -70,6 +70,28 @@ def _clear_pin_lockout(hass: HomeAssistant, entry_id: str) -> None:
         coordinator.ctx.reset_pin_lockout()
 
 
+def share_pin_with_account(hass: HomeAssistant, entry, new_pin: str) -> None:
+    """Give the account's OTHER vehicles the PIN just entered for `entry`, and reload them.
+
+    The command PIN belongs to the account, and so does its lock-out (access.py): two wrong
+    attempts from either car lock both. Each entry still keeps its own copy of the PIN, so
+    a PIN changed on one car only left the other car signing with the old one, burning the
+    shared lock-out for both (seen on 2026-12-25). Their «wrong PIN» notices are closed: the
+    PIN they were about is the one being replaced."""
+    from homeassistant.helpers import issue_registry as ir
+
+    tuserid = str(entry.data.get(CONF_TUSERID) or "")
+    if not tuserid:
+        return
+    for other in hass.config_entries.async_entries(DOMAIN):
+        if other.entry_id == entry.entry_id or str(other.data.get(CONF_TUSERID) or "") != tuserid:
+            continue
+        ir.async_delete_issue(hass, DOMAIN, f"pin_wrong_{other.entry_id}")
+        if other.data.get(CONF_PIN) != new_pin:
+            hass.config_entries.async_update_entry(other, data={**other.data, CONF_PIN: new_pin})
+            hass.config_entries.async_schedule_reload(other.entry_id)
+
+
 def _pending_token_path(hass: HomeAssistant) -> str:
     """Path temporaneo dove conia il token finché non si conosce il VIN."""
     return hass.config.path(f"{DOMAIN}_pending_token.json")
@@ -828,6 +850,7 @@ class Omoda9ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if not new_pin:
                 errors["base"] = "pin_required"
             else:
+                share_pin_with_account(self.hass, entry, new_pin)
                 return self._applica_riconfigurazione(
                     entry, {**entry.data, CONF_PIN: new_pin})
         # P1-5: campo PASSWORD e NESSUN default col PIN attuale. Prima il PIN comandi
