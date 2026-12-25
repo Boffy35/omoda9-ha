@@ -186,3 +186,47 @@ def test_skipped_parts_and_the_log_tail():
 def test_the_bilingual_wake_message_keeps_only_english():
     assert to_english("Sveglio l'auto: il comando parte fra ~25 s · Waking the car: command "
                       "goes out in ~25 s") == "Waking the car: command goes out in ~25 s"
+
+
+# ─────────────────────── why a command could not be signed or sent ───────────────────────
+def test_the_pin_lockout_error_reads_in_english():
+    """Seen on a Jaecoo 8 on 2026-12-25: the lock-out error stayed Italian on an English entry."""
+    italian = ("Comando «ricarica_start» non riuscito: PIN comandi bloccato temporaneamente "
+               "(2 tentativi errati) — riconfigura il PIN nelle impostazioni dell'integrazione, "
+               "poi riprova")
+    assert to_english(italian) == (
+        "Command «ricarica_start» failed: Command PIN temporarily locked (2 wrong attempts) — "
+        "re-enter the PIN in the integration's settings, then try again")
+
+
+@pytest.mark.parametrize("reason", ["reauth", "config", "pin"])
+def test_every_checkpassword_refusal_has_english(reason):
+    """Ratchet: the messages core/commands.py builds when checkPassword gives no task id."""
+    from types import SimpleNamespace
+
+    from custom_components.omoda9.core import commands, routing
+
+    reasons = {"reauth": routing.REASON_REAUTH, "config": routing.REASON_CONFIG,
+               "pin": "pin"}
+    message = commands._messaggio_checkpassword(SimpleNamespace(reason=reasons[reason]),
+                                                "code=A00001 'x'")
+    english = to_english(f"Comando «clima_on» non riuscito: {message}")
+    assert english.startswith("Command «clima_on» failed: ")
+    for italian_word in ("riconfigura", "riautentica", "Comando rifiutato", "Sessione"):
+        assert italian_word not in english, english
+    assert "code=A00001" in english, "the backend's code must survive the translation"
+
+
+@pytest.mark.parametrize("italian,english", [
+    ("PIN comandi non configurato — impostalo nelle impostazioni dell'integrazione",
+     "Command PIN not set — enter it in the integration's settings"),
+    ("Sessione scaduta — riautentica dall'avviso di Home Assistant (nuovo codice OTP)",
+     "Session expired — sign in again from the Home Assistant notification (new OTP code)"),
+    ("PIN comandi non verificabile — riconfiguralo nelle impostazioni dell'integrazione (boom)",
+     "Command PIN could not be checked — re-enter it in the integration's settings (boom)"),
+    ("Errore di rete durante l'invio del comando: timeout",
+     "Network error while sending the command: timeout"),
+    ("Comando sconosciuto: foo", "Unknown command: foo"),
+])
+def test_the_other_command_errors(italian, english):
+    assert to_english(italian) == english
