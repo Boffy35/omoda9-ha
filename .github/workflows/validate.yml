@@ -11,6 +11,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # Publishing a release creates its tag and starts this run within seconds. HACS reads
+      # hacs.json for the tag from raw.githubusercontent.com, which can take a moment to
+      # serve a brand-new tag: on 2026-12-26 that read failed and HACS reported hacs.json as
+      # "invalid" (the same check passed on re-run). Wait until the file is served.
+      - name: Wait for GitHub to serve the new tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          url="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_REF_NAME}/hacs.json"
+          for i in $(seq 1 36); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$url")
+            if [ "$code" = 200 ]; then echo "hacs.json served for ${GITHUB_REF_NAME}"; exit 0; fi
+            sleep 5
+          done
+          echo "::warning::hacs.json for ${GITHUB_REF_NAME} still not served after 3 minutes"
       - uses: hacs/action@main
         with:
           category: integration
