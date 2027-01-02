@@ -478,6 +478,18 @@ def ricomponi(endpoint: str, body: dict, perms: dict) -> tuple[str, dict, str | 
     return destinazione, nuovo, MSG_RICOMPOSTA
 
 
+def porta_dedicata(endpoint: str, body: dict) -> int | None:
+    """La voce della porta dedicata di un comando che ha un ripiego sul clima, o None.
+
+    Serve a `commands.send` quando il backend rifiuta (A00084) una porta che la lista permessi
+    non dava per chiusa: è la voce da segnare chiusa perché `instrada` scelga il clima."""
+    for campo in body:
+        regola = RIPIEGO.get((endpoint, campo))
+        if regola:
+            return regola[0]
+    return None
+
+
 def instrada(endpoint: str, body: dict, perms: dict) -> tuple[str, dict, str | None]:
     """Sceglie la porta aperta su QUESTO veicolo.
 
