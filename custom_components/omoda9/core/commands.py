@@ -928,6 +928,23 @@ def send(ctx, cmd_key, emit=lambda m: None, params=None, avvisa=None):
     if saltati:
         out += _coda_saltati(saltati, len(out))
     emit(out)
+    # ── un rifiuto che la lista permessi non aveva previsto ──────────────────────────────
+    # Il ripiego su `airControl` scatta solo se la lista dice chiusa la porta dedicata. Ma la
+    # lista può mancare (`{}`) o dire «consentita» mentre il backend rifiuta: su una Jaecoo 8
+    # il 2027-01-02 lo sbrinamento di lunotto e parabrezza tornava A00084 dalla porta
+    # dedicata, e il ripiego non veniva mai provato. Il rifiuto stesso è l'informazione che
+    # mancava: si segna la porta chiusa su QUESTO veicolo e si riprova UNA volta, così
+    # `permessi.adatta` sceglie il clima e l'utente riceve la nota di sempre. La ricorsione
+    # è limitata per costruzione: al secondo giro la porta dedicata risulta chiusa, quindi o
+    # si parte dal clima (che, se rifiuta, non ha un ripiego), o entrambe sono chiuse e si
+    # riporta il rifiuto vero. A00084 non conta per il blocco del PIN (routing.py).
+    if code == "A00084" and not c.get("path") and endpoint == c.get("endpoint"):
+        dedicata = permessi.porta_dedicata(endpoint, body)
+        if dedicata is not None and permessi.consentito(ctx.permessi or {}, dedicata):
+            _LOGGER.info("[permessi] %s rifiutato (A00084) sulla porta dedicata %s: la segno "
+                         "chiusa su questo veicolo e riprovo tramite il clima", cmd_key, dedicata)
+            ctx.permessi = {**(ctx.permessi or {}), dedicata: 0}
+            return send(ctx, cmd_key, emit, params, avvisa)
     # Esito reale dal `code` (il backend risponde sempre HTTP 200). Un fallimento noto =
     # comando NON eseguito → CommandError, così le entità ottimistiche annullano lo stato
     # invece di mostrare un finto successo. I codici sconosciuti restano non bloccanti per

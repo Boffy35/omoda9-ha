@@ -1151,3 +1151,60 @@ def test_sospetti_restano_fuori_dalle_tabelle_che_decidono(core, P):
     for endpoint, tabella in P.POTABILI.items():
         assert sospette.isdisjoint(tabella), f"{endpoint}: una chiave sospetta è diventata potabile"
     assert sospette.isdisjoint({campo for _ep, campo in P.RIPIEGO})
+
+
+# ───────────── un rifiuto che la lista permessi non aveva previsto (2027-01-02) ─────────────
+def _dedicata_rifiuta(path, body):
+    """La porta dedicata rifiuta, il clima accetta: la Jaecoo 8 del 2027-01-02."""
+    return {"code": "A00079" if path.endswith("/airControl") else "A00084"}
+
+
+@pytest.mark.parametrize("lista", [{}, {2321: 1, 2151: 1}], ids=["lista-assente", "lista-dice-si"])
+@pytest.mark.parametrize("cmd,campo", [("defrost_lunotto", "backDefrosting"),
+                                       ("defrost_parabrezza", "frontWindshieldHeat")])
+def test_un_rifiuto_della_porta_dedicata_riprova_dal_clima(core, cloud, ctx, lista, cmd, campo):
+    """Su una Jaecoo 8 lo sbrinamento tornava A00084 dalla porta dedicata e il ripiego sul clima
+    non veniva mai provato, perché la lista permessi non diceva chiusa quella porta."""
+    commands = core["commands"]
+    cloud.on("/tsp/v1/app/vmc/queryVehicleAuthority", _permessi_finti(lista) if lista
+             else {"code": "000000", "data": {}})
+    cloud.on("/asc/vehicleControl/", _dedicata_rifiuta)
+    note = []
+
+    out = commands.send(ctx, cmd, avvisa=note.append)
+
+    chiamate = cloud.calls_to("/asc/vehicleControl/")
+    assert [c["path"].rsplit("/", 1)[-1] for c in chiamate][-1] == "airControl"
+    assert len(chiamate) == 2, "una sola prova dalla porta dedicata, poi il clima"
+    assert chiamate[-1]["body"][campo] == "1"
+    assert "A00079" in out
+    assert any("inviata tramite il clima" in n for n in note), note
+
+    # la seconda volta si va diretti al clima: la porta chiusa è ricordata
+    cloud.calls.clear()
+    commands.send(ctx, cmd, avvisa=note.append)
+    assert [c["path"].rsplit("/", 1)[-1] for c in cloud.calls_to("/asc/vehicleControl/")] == \
+        ["airControl"]
+
+
+def test_se_rifiuta_anche_il_clima_si_riporta_il_rifiuto_vero(core, cloud, ctx):
+    commands = core["commands"]
+    cloud.on("/tsp/v1/app/vmc/queryVehicleAuthority", {"code": "000000", "data": {}})
+    cloud.on("/asc/vehicleControl/", code="A00084")
+
+    with pytest.raises(commands.CommandError) as exc:
+        commands.send(ctx, "defrost_lunotto")
+
+    assert "A00084" in str(exc.value)
+    assert len(cloud.calls_to("/asc/vehicleControl/")) == 2, "nessun giro in più oltre al clima"
+
+
+def test_un_rifiuto_senza_ripiego_non_riprova(core, cloud, ctx):
+    """Il volante non ha una via dal clima: il rifiuto si riporta com'è, senza altri tentativi."""
+    commands = core["commands"]
+    cloud.on("/tsp/v1/app/vmc/queryVehicleAuthority", {"code": "000000", "data": {}})
+    cloud.on("/asc/vehicleControl/", code="A00084")
+
+    with pytest.raises(commands.CommandError):
+        commands.send(ctx, "volante_caldo")
+    assert len(cloud.calls_to("/asc/vehicleControl/")) == 1
